@@ -3,8 +3,8 @@ from fastapi import APIRouter, Depends
 
 from core.access import allow
 from core.db import transaction
-from domain import calibration_jobs, gauge_exchange, reference_rods, tower_inventory
-from domain.contracts import CheckpointInput, ExchangeInput, StripInput
+from domain import calibration_jobs, gauge_exchange, reference_rods, rod_errata, tower_inventory
+from domain.contracts import CheckpointInput, CorrectionInput, ExchangeInput, StripInput
 
 router = APIRouter(tags=["塔尺与标杆"])
 
@@ -14,7 +14,8 @@ def strips(code: str, _actor=Depends(allow())):
     with transaction() as conn:
         conn.execute("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY")
         return {"tower": tower_inventory.tower(conn, code), "installed": gauge_exchange.current(conn, code),
-                "strips": conn.execute("SELECT * FROM gauge_strips WHERE tower=%s ORDER BY code", (code,)).fetchall()}
+                "strips": conn.execute("SELECT * FROM gauge_strips WHERE tower=%s ORDER BY code", (code,)).fetchall(),
+                "errata": rod_errata.history_for_tower(conn, code)}
 
 
 @router.post("/gauge-strips", status_code=201)
@@ -27,6 +28,20 @@ def new_strip(body: StripInput, _actor=Depends(allow("admin"))):
 def checkpoint(code: str, body: CheckpointInput, _actor=Depends(allow("admin"))):
     with transaction() as conn:
         return reference_rods.add(conn, code, body)
+
+
+@router.post("/gauge-strips/{code}/errata", status_code=201)
+def correct_rod(code: str, body: CorrectionInput, actor=Depends(allow("admin"))):
+    with transaction() as conn:
+        return rod_errata.record(conn, code, body, actor["username"])
+
+
+@router.get("/gauge-strips/{code}/errata")
+def errata_list(code: str, _actor=Depends(allow())):
+    with transaction() as conn:
+        conn.execute("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY")
+        tower_inventory.gauge(conn, code)
+        return rod_errata.history(conn, code)
 
 
 @router.post("/gauge-strips/{code}/calibration", status_code=202)

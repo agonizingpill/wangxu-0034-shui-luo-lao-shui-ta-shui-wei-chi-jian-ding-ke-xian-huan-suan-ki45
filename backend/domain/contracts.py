@@ -30,6 +30,12 @@ class CheckpointInput(Input):
     reference: Key
 
 
+class CorrectionInput(Input):
+    tick: Tick
+    corrected_mm: float = Field(ge=0, le=90000, multiple_of=.001)
+    reference: Key
+
+
 class ExchangeInput(Input):
     previous_gauge: Key | None = None
     calibration_job: int = Field(gt=0)

@@ -9,6 +9,7 @@ from core.db import transaction
 from core.errors import DomainError
 from core.readiness import heartbeat
 from domain.tasks import run
+from domain.calibration_jobs import mark_verified
 
 log = logging.getLogger(__name__)
 stop = threading.Event()
@@ -34,11 +35,13 @@ def perform_one() -> bool:
 
         try:
             with conn.transaction():
-                result = Jsonb(run(conn, job["kind"], job["payload"]))
+                result = Jsonb(run(conn, job["kind"], job["payload"], job["id"]))
                 conn.execute(
                     "UPDATE jobs SET status='succeeded', result=%s, completed_at=now() WHERE id=%s",
                     (result, job["id"]),
                 )
+                if job["kind"] == "calibrate_level_scale":
+                    mark_verified(conn, job["id"])
         except DomainError as exc:
             conn.execute(
                 "UPDATE jobs SET status='failed', error=%s, completed_at=now() WHERE id=%s",
